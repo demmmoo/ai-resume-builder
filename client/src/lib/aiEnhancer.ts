@@ -20,11 +20,6 @@ const WEAK_TO_STRONG: Record<string, string> = {
   'участвовала в': 'внесла вклад в',
 }
 
-const ACTION_VERBS = [
-  'разработал', 'реализовал', 'оптимизировал', 'внедрил', 'организовал',
-  'координировал', 'проанализировал', 'улучшил', 'автоматизировал', 'возглавил',
-]
-
 function capitalize(text: string): string {
   const trimmed = text.trim()
   if (!trimmed) return trimmed
@@ -37,14 +32,6 @@ function ensureEndsWithPeriod(text: string): string {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`
 }
 
-function startsWithActionVerb(text: string): boolean {
-  const firstWord = text.trim().split(/\s+/)[0]?.toLowerCase().replace(/[.,;:]/g, '') ?? ''
-  if (ACTION_VERBS.some((verb) => verb.startsWith(firstWord))) return true
-  // Catches any other Russian past-tense verb the user already wrote
-  // (сократил, увеличил, снизил, повысил, ...) so we don't double up on verbs.
-  return /^[а-яё]{4,}(л|ла|ло|ли)$/i.test(firstWord)
-}
-
 function splitIntoBullets(text: string): string[] {
   return text
     .split(/\n|;/)
@@ -52,9 +39,15 @@ function splitIntoBullets(text: string): string[] {
     .filter(Boolean)
 }
 
-function polishBullet(raw: string, index: number): string {
+// Swaps weak verbs for stronger ones when a bullet already starts with a verb
+// phrase (case government is preserved, see WEAK_TO_STRONG above). Bullets
+// written as noun phrases (e.g. "оптимизация бизнес-процессов") are a
+// perfectly valid, common resume style in Russian and are left as-is — we
+// never prepend a verb in front of them, since the noun would then need to
+// be declined into the accusative case ("оптимизация" -> "оптимизацию"),
+// which this regex-based heuristic can't do reliably without breaking grammar.
+function polishBullet(raw: string): string {
   let text = raw
-  let verbReplaced = false
 
   for (const [weak, strong] of Object.entries(WEAK_TO_STRONG)) {
     const re = new RegExp(`(^|\\s)${weak}(\\s|$)`, 'gi')
@@ -66,39 +59,24 @@ function polishBullet(raw: string, index: number): string {
     const followedByInfinitive = /^[а-яё]+ть$/i.test(nextWord ?? '')
 
     if (match && !followedByInfinitive) {
-      verbReplaced = true
       text = text.replace(re, `$1${strong}$2`)
     }
   }
 
-  text = capitalize(text)
-
-  if (!verbReplaced && !startsWithActionVerb(text)) {
-    const verb = ACTION_VERBS[index % ACTION_VERBS.length]
-    text = `${capitalize(verb)} ${text.charAt(0).toLowerCase()}${text.slice(1)}`
-  }
-
-  return ensureEndsWithPeriod(text)
+  return ensureEndsWithPeriod(capitalize(text))
 }
 
 function polishParagraph(raw: string): string {
   const bullets = splitIntoBullets(raw)
   if (bullets.length === 0) return raw
-  return bullets.map((b, i) => polishBullet(b, i)).join(' ')
+  return bullets.map((b) => polishBullet(b)).join(' ')
 }
 
 // For freeform first-person prose (the Summary field) — swaps weak verbs and
 // fixes punctuation, but never prepends an action verb like the bullet-point
 // polisher does, since that would turn "я хороший специалист..." into nonsense.
 function polishProse(raw: string): string {
-  let text = raw.trim()
-
-  for (const [weak, strong] of Object.entries(WEAK_TO_STRONG)) {
-    const re = new RegExp(`(^|\\s)${weak}(\\s|$)`, 'gi')
-    text = text.replace(re, `$1${strong}$2`)
-  }
-
-  return ensureEndsWithPeriod(capitalize(text))
+  return polishBullet(raw.trim())
 }
 
 function estimateYearsOfExperience(experience: ResumeData['experience']): number {
@@ -123,15 +101,16 @@ function generateSummary(data: ResumeData): string {
     .slice(0, 4)
     .join(', ')
 
-  const experienceClause = years > 0
-    ? `с опытом работы более ${years} лет`
-    : 'начинающий специалист, готовый быстро развиваться в профессии'
+  const position = personal.desiredPosition || 'специалист'
+  const positionLower = position.charAt(0).toLowerCase() + position.slice(1)
+
+  const intro = years > 0
+    ? `${capitalize(position)} с опытом работы более ${years} лет.`
+    : `Начинающий ${positionLower}, готовый быстро развиваться в профессии.`
 
   const skillsClause = topSkills ? ` Владеет: ${topSkills}.` : ''
 
-  const position = personal.desiredPosition || 'специалист'
-
-  return `${capitalize(position)} ${experienceClause}.${skillsClause} Ориентирован на результат, ответственно подходит к решению задач и постоянно развивает профессиональные навыки.`
+  return `${intro}${skillsClause} Ориентирован на результат, ответственно подходит к решению задач и постоянно развивает профессиональные навыки.`
 }
 
 export async function enhanceResume(data: ResumeData): Promise<ResumeData> {

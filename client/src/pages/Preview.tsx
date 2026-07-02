@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import html2canvas from 'html2canvas'
+import html2canvas from 'html2canvas-pro'
 import jsPDF from 'jspdf'
 import { useResume } from '../context/ResumeContext'
 import ResumeDocument from '../components/ResumeDocument'
@@ -10,6 +10,7 @@ export default function Preview() {
   const navigate = useNavigate()
   const documentRef = useRef<HTMLDivElement>(null)
   const [isExporting, setIsExporting] = useState(false)
+  const [exportError, setExportError] = useState(false)
 
   const hasAnyData = resume.personal.firstName || resume.personal.lastName
 
@@ -31,6 +32,7 @@ export default function Preview() {
   const handleDownloadPdf = async () => {
     if (!documentRef.current) return
     setIsExporting(true)
+    setExportError(false)
     try {
       const canvas = await html2canvas(documentRef.current, { scale: 2, backgroundColor: '#ffffff' })
       const imgData = canvas.toDataURL('image/png')
@@ -56,6 +58,9 @@ export default function Preview() {
 
       const fileName = `${resume.personal.firstName}_${resume.personal.lastName}_resume.pdf`.trim()
       pdf.save(fileName || 'resume.pdf')
+    } catch (error) {
+      console.error('PDF export failed:', error)
+      setExportError(true)
     } finally {
       setIsExporting(false)
     }
@@ -84,6 +89,13 @@ export default function Preview() {
       <p className="no-print mx-auto mt-4 max-w-[800px] px-6 text-center text-xs text-slate-400">
         Резюме можно редактировать прямо здесь — просто кликните на нужный текст.
       </p>
+
+      {exportError && (
+        <p className="no-print mx-auto mt-2 max-w-[800px] px-6 text-center text-xs text-rose-500">
+          Не удалось сформировать PDF. Попробуйте ещё раз — если ошибка повторится, попробуйте
+          обновить страницу.
+        </p>
+      )}
 
       <div className="mt-6 px-4">
         <ResumeDocument ref={documentRef} />
